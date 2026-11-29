@@ -132,7 +132,7 @@ function handle(m: OffscreenMessage, sender: Browser.runtime.MessageSender) {
       engine.skipCountdown();
       break;
     case "recording/marker-shown":
-      engine.markerShown();
+      engine.markerShown(m.rect);
       break;
     case "recording/reset":
       engine.reset();

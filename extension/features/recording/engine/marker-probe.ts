@@ -1,4 +1,5 @@
 import { breakoutBox, type BreakoutBox } from "./compositor";
+import type { MarkerSpot } from "./layout";
 import { MARKER_DELTA } from "./marker-colors";
 
 /**
@@ -14,6 +15,10 @@ import { MARKER_DELTA } from "./marker-colors";
  * This is the only read of captured pixels in the extension.
  * It runs on the device, before recording, for a few seconds at most, and looks for nothing but
  * the recorder's own marker. No frame is kept or sent.
+ *
+ * It also says where it found the marker: the compositor places its camera where the page
+ * bubble was, so the camera does not move when it takes over (see `anchorFromMarker` in
+ * ./layout.ts). That is a point, kept on the device for the take.
  */
 
 /** After the result, this long passes before recording: the marker is off the page by then. */
@@ -159,6 +164,28 @@ export class MarkerScanner {
     this.primed = true;
     return hits >= this.minBlocks;
   }
+  /**
+   * Where the marker is: the median center of the blocks that made the full turn, in frame
+   * pixels. The median ignores a stray block elsewhere. Null until the marker is seen.
+   */
+  spot(): MarkerSpot | null {
+    const xs: number[] = [],
+      ys: number[] = [];
+    for (let i = 0; i < this.steps.length; i++)
+      if (this.steps[i] === STEPS_NEEDED) {
+        xs.push(((i % this.cols) + 0.5) * BLOCK);
+        ys.push((Math.floor(i / this.cols) + 0.5) * BLOCK);
+      }
+    if (xs.length < this.minBlocks) return null;
+    const median = (values: number[]) =>
+      values.sort((a, b) => a - b)[values.length >> 1]!;
+    return {
+      x: median(xs),
+      y: median(ys),
+      frameW: this.width,
+      frameH: this.height,
+    };
+  }
 }
 
 export interface MarkerProbe {
@@ -166,6 +193,8 @@ export interface MarkerProbe {
   /** The host painted the marker on a visible page. Without this, "not found" proves nothing. */
   shown(): void;
   cancel(): void;
+  /** Where the marker was found, once the answer is "yes". */
+  spot?(): MarkerSpot | null;
 }
 export interface MarkerTiming {
   /** With no confirmation from the host by then, the answer is "unknown". */
@@ -236,6 +265,7 @@ export function probeMarker(
     track.stop();
   });
   const scanner = new MarkerScanner();
+  let found: MarkerSpot | null = null;
   let canvas: OffscreenCanvas | null = null,
     context: OffscreenCanvasRenderingContext2D | null = null;
   void (async () => {
@@ -256,9 +286,14 @@ export function probeMarker(
         const at = Number.isFinite(frame.timestamp)
           ? frame.timestamp / 1000
           : performance.now();
-        verdict.frame(
-          scanner.push(context.getImageData(0, 0, w, h).data, w, h, at),
+        const seen = scanner.push(
+          context.getImageData(0, 0, w, h).data,
+          w,
+          h,
+          at,
         );
+        if (seen) found = scanner.spot();
+        verdict.frame(seen);
       } finally {
         frame.close();
       }
@@ -267,5 +302,10 @@ export function probeMarker(
     .catch(() => undefined)
     // A capture that ended or could not be read proves nothing.
     .finally(() => verdict.cancel());
-  return { result: verdict.result, shown: verdict.shown, cancel: verdict.cancel };
+  return {
+    result: verdict.result,
+    shown: verdict.shown,
+    cancel: verdict.cancel,
+    spot: () => found,
+  };
 }

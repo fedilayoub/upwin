@@ -21,6 +21,16 @@ export const rectSchema = z
     h: z.number().positive().max(1),
   })
   .refine((r) => r.x + r.w <= 1.000001 && r.y + r.h <= 1.000001);
+/** A point on the host page, in CSS pixels. */
+export const pagePointSchema = z.object({
+  x: z.number().min(-10_000).max(10_000),
+  y: z.number().min(-10_000).max(10_000),
+});
+/** A box on the host page, in CSS pixels. */
+export const pageBoxSchema = pagePointSchema.extend({
+  w: z.number().positive().max(10_000),
+  h: z.number().positive().max(10_000),
+});
 export const settingsSchema = z.object({
   mode: z.enum(["screen", "window", "tab", "area"]),
   micDeviceId: z.string().nullable(),
@@ -30,6 +40,11 @@ export const settingsSchema = z.object({
   bubbleSize: sizeSchema,
   bubbleRoundness: roundnessSchema.default(1),
   bubbleZoom: zoomSchema.default(1),
+  /**
+   * The page bubble's top-left on the host page, set by the worker from the host's last report.
+   * The compositor draws its camera there when it knows where the page is in the frame.
+   */
+  bubblePoint: pagePointSchema.nullable().default(null),
   includeDisplayAudio: z.boolean(),
   countdown: z.boolean(),
   title: z.string().max(120).nullable(),
@@ -78,6 +93,7 @@ export const liveSchema = z.object({
   bubbleSize: sizeSchema.optional(),
   bubbleRoundness: roundnessSchema.optional(),
   bubbleZoom: zoomSchema.optional(),
+  bubblePoint: pagePointSchema.nullable().optional(),
   cameraLayer: cameraLayerSchema.optional(),
 });
 /**
@@ -124,6 +140,7 @@ export const stateSchema = z.object({
     bubbleSize: sizeSchema,
     bubbleRoundness: roundnessSchema.default(1),
     bubbleZoom: zoomSchema.default(1),
+    bubblePoint: pagePointSchema.nullable().default(null),
     cameraLayer: cameraLayerSchema.default("composite"),
   }),
   bytesRecorded: z.number().nonnegative(),
@@ -153,6 +170,8 @@ export type LiveUpdate = z.infer<typeof liveSchema>;
 export type SessionPhase = z.infer<typeof phaseSchema>;
 export type SessionState = z.infer<typeof stateSchema>;
 export type NormalizedRect = z.infer<typeof rectSchema>;
+export type PagePoint = z.infer<typeof pagePointSchema>;
+export type PageBox = z.infer<typeof pageBoxSchema>;
 export type CameraLayer = z.infer<typeof cameraLayerSchema>;
 export const initialState: SessionState = {
   phase: "idle",
@@ -169,6 +188,7 @@ export const initialState: SessionState = {
     bubbleSize: "md",
     bubbleRoundness: 1,
     bubbleZoom: 1,
+    bubblePoint: null,
     cameraLayer: "composite",
   },
   bytesRecorded: 0,
@@ -190,6 +210,7 @@ export const defaultSettings: RecordingSettings = {
   bubbleSize: "md",
   bubbleRoundness: 1,
   bubbleZoom: 1,
+  bubblePoint: null,
   includeDisplayAudio: false,
   countdown: true,
   title: null,
@@ -393,7 +414,11 @@ export const offscreenSchema = z.intersection(
     ...commands,
     apiResult,
     /** The page host painted the marker of the marker check (see engine/marker-probe.ts). */
-    z.object({ type: z.literal("recording/marker-shown") }),
+    z.object({
+      type: z.literal("recording/marker-shown"),
+      /** Where the host painted the marker, in CSS pixels: anchors the page in the frame. */
+      rect: pageBoxSchema.optional(),
+    }),
     z.object({
       type: z.literal("preview/configure"),
       cameraDeviceId: z.string().max(512).nullable(),
@@ -472,10 +497,13 @@ export const hostToWorkerSchema = z.union([
     size: sizeSchema,
     roundness: roundnessSchema,
     zoom: zoomSchema.default(1),
+    /** The bubble's top-left, in CSS pixels. */
+    x: z.number().min(-10_000).max(10_000).optional(),
+    y: z.number().min(-10_000).max(10_000).optional(),
   }),
   z.object({ type: z.literal("skip-countdown") }),
   /** The marker is painted and the page is visible. */
-  z.object({ type: z.literal("marker-shown") }),
+  z.object({ type: z.literal("marker-shown"), rect: pageBoxSchema.optional() }),
   z.object({ type: z.literal("close") }),
 ]);
 export const sidepanelSchema = z.intersection(
