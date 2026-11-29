@@ -97,6 +97,21 @@ describe("the marker scanner", () => {
       expect(run(new MarkerScanner(), [0, 1, 2], { theme })).toBeNull();
     }
   });
+  it("says where the marker is, at its center", () => {
+    const scanner = new MarkerScanner();
+    expect(scanner.spot()).toBeNull();
+    expect(run(scanner, [0, 1, 2, 0])).toBe(4);
+    // PATCH's center is (80, 44); blocks are 4 px, so the spot lands within one of it.
+    const spot = scanner.spot()!;
+    expect(Math.abs(spot.x - 80)).toBeLessThanOrEqual(4);
+    expect(Math.abs(spot.y - 44)).toBeLessThanOrEqual(4);
+    expect(spot).toMatchObject({ frameW: W, frameH: H });
+    const moved = new MarkerScanner(),
+      patch = { x: 60, y: 48, w: 88, h: 40 };
+    expect(run(moved, [0, 1, 2, 0], { patch })).toBe(4);
+    expect(Math.abs(moved.spot()!.x - 104)).toBeLessThanOrEqual(4);
+    expect(Math.abs(moved.spot()!.y - 68)).toBeLessThanOrEqual(4);
+  });
   it("does not take steps of the two sets for one turn", () => {
     // Dark step 1, light step 2, dark step 3: in order by number, but not one marker.
     const scanner = new MarkerScanner();

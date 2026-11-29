@@ -264,6 +264,86 @@ it("starts This tab from a tabCapture stream id and never trusts a page-sent one
   // No page host is connected in this test, so the compositor draws the camera.
   expect(forwarded?.settings?.cameraLayer).toBe("composite");
 });
+it("hands the engine the page's geometry, the bubble's place and the marker's rect", async () => {
+  vi.spyOn(browser.runtime, "getContexts").mockResolvedValue([{}] as never);
+  vi.spyOn(browser.scripting, "executeScript").mockResolvedValue([] as never);
+  vi.spyOn(browser.permissions, "contains").mockResolvedValue(false as never);
+  Object.assign(browser.tabs, { getZoom: vi.fn(async () => 1.25) });
+  const send = vi
+    .spyOn(browser.runtime, "sendMessage")
+    .mockResolvedValue(undefined);
+  const controller = registerRecordingController()!;
+  await controller.openRecorder({ id: 5 } as Browser.tabs.Tab, null);
+  let onPortMessage: ((message: unknown) => void) | undefined;
+  const port = {
+    name: "recorder-ui",
+    sender: { id: browser.runtime.id, tab: { id: 5 } },
+    postMessage: vi.fn(),
+    disconnect: vi.fn(),
+    onMessage: {
+      addListener: (listener: (message: unknown) => void) =>
+        (onPortMessage = listener),
+    },
+    onDisconnect: { addListener: vi.fn() },
+  };
+  (listeners.connect as unknown as (p: typeof port) => void)(port);
+  onPortMessage?.({
+    type: "viewport",
+    viewport: { w: 1400, h: 800, dpr: 2.5, outerW: 1512, screenW: 1512 },
+  });
+  onPortMessage?.({
+    type: "bubble",
+    corner: "bottom-left",
+    size: "sm",
+    roundness: 1,
+    zoom: 1,
+    x: 40,
+    y: 600,
+  });
+  await vi.waitFor(async () =>
+    expect(
+      (await browser.storage.local.get("recording.bubble"))["recording.bubble"],
+    ).toMatchObject({ point: { x: 40, y: 600 } }),
+  );
+  await vi.waitFor(async () => {
+    const ui = (await browser.storage.session.get("recording.ui"))[
+      "recording.ui"
+    ] as { viewport?: { outerW?: number } } | undefined;
+    expect(ui?.viewport?.outerW).toBe(1512);
+  });
+  await dispatch(
+    {
+      target: "background",
+      type: "recording/start",
+      settings: {
+        ...defaultSettings,
+        mode: "screen",
+        // Page-sent values are replaced by the worker's own.
+        bubblePoint: { x: 9999, y: 9999 },
+        pageGeometry: { innerW: 1, outerW: 1, screenW: 1, zoom: 5 },
+      },
+    },
+    page("/recorder-bar.html"),
+  );
+  const started = send.mock.calls
+    .map(([message]) => message as { type?: string; settings?: unknown })
+    .find((message) => message.type === "recording/start");
+  expect(started?.settings).toMatchObject({
+    bubblePoint: { x: 40, y: 600 },
+    pageGeometry: { innerW: 1400, outerW: 1512, screenW: 1512, zoom: 1.25 },
+  });
+  const rect = { x: 500, y: 700, w: 400, h: 60 };
+  onPortMessage?.({ type: "marker-shown", rect });
+  await vi.waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: "offscreen",
+        type: "recording/marker-shown",
+        rect,
+      }),
+    ),
+  );
+});
 it("refuses Area without tabCapture and asks the host for a selection when granted", async () => {
   vi.spyOn(browser.runtime, "getContexts").mockResolvedValue([{}] as never);
   vi.spyOn(browser.scripting, "executeScript").mockResolvedValue([] as never);

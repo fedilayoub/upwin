@@ -840,6 +840,8 @@ function mount(): HostHandle {
       size: bubbleSize,
       roundness: bubbleRoundness,
       zoom: bubbleZoom,
+      x: box.x,
+      y: box.y,
     });
     void browser.storage.local
       .set({
@@ -1264,7 +1266,8 @@ function mount(): HostHandle {
   // steps, not the colors (engine/marker-colors.ts). Shown for a moment after the pick, never
   // while recording.
   let markerTimer: ReturnType<typeof setInterval> | undefined;
-  function placeMarker() {
+  /** Where the marker is, CSS pixels: the engine anchors the page in the frame with it. */
+  function placeMarker(): Box {
     const v = viewport(),
       dpr = window.devicePixelRatio || 1;
     const barSize = { w: frameSize.w + BAR_GRIP, h: frameSize.h };
@@ -1276,12 +1279,15 @@ function mount(): HostHandle {
       h = Math.min(v.h, Math.max(barSize.h, MARKER_DEVICE_SIZE.h / dpr));
     const clamp = (value: number, max: number) =>
       Math.min(Math.max(0, max), Math.max(0, value));
+    const x = clamp(corner.x + barSize.w / 2 - w / 2, v.w - w),
+      y = clamp(corner.y + barSize.h / 2 - h / 2, v.h - h);
     css(marker, {
       width: `${w}px`,
       height: `${h}px`,
-      left: `${clamp(corner.x + barSize.w / 2 - w / 2, v.w - w)}px`,
-      top: `${clamp(corner.y + barSize.h / 2 - h / 2, v.h - h)}px`,
+      left: `${x}px`,
+      top: `${y}px`,
     });
+    return { x, y, w, h };
   }
   function showMarker(show: boolean) {
     if (!show) {
@@ -1308,7 +1314,7 @@ function mount(): HostHandle {
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         if (markerTimer !== undefined && document.visibilityState === "visible")
-          send({ type: "marker-shown" });
+          send({ type: "marker-shown", rect: placeMarker() });
       }),
     );
   }

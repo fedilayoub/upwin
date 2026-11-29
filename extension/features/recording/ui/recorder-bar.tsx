@@ -294,6 +294,7 @@ export function RecorderBar({
         bubbleSize: "md",
         bubbleRoundness: 1,
         bubbleZoom: 1,
+        bubblePoint: null,
         includeDisplayAudio:
           preferences.includeDisplayAudio &&
           mode !== "screen" &&

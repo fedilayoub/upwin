@@ -7,6 +7,7 @@ import {
   backgroundSchema,
   cornerSchema,
   hostToWorkerSchema,
+  pagePointSchema,
   roundnessSchema,
   zoomSchema,
   initialState,
@@ -508,6 +509,7 @@ export function registerRecordingController() {
         size: sizeSchema,
         roundness: roundnessSchema.catch(1),
         zoom: zoomSchema.catch(1),
+        point: pagePointSchema.nullable().catch(null),
       })
       .safeParse(value);
     return parsed.success ? parsed.data : null;
@@ -542,6 +544,7 @@ export function registerRecordingController() {
       tabStreamId: null,
       tabSize: null,
       pageGeometry: await pageGeometry(ui),
+      bubblePoint: null,
       cameraLayer: "composite",
       ...(bubble
         ? {
@@ -549,6 +552,7 @@ export function registerRecordingController() {
             bubbleSize: bubble.size,
             bubbleRoundness: bubble.roundness,
             bubbleZoom: bubble.zoom,
+            bubblePoint: bubble.point,
           }
         : {}),
     };
@@ -695,13 +699,18 @@ export function registerRecordingController() {
             await start({ ...pending, areaRect: message.rect });
             return;
           }
-          case "bubble":
+          case "bubble": {
+            const point =
+              message.x !== undefined && message.y !== undefined
+                ? { x: message.x, y: message.y }
+                : null;
             await browser.storage.local.set({
               "recording.bubble": {
                 corner: message.corner,
                 size: message.size,
                 roundness: message.roundness,
                 zoom: message.zoom,
+                point,
               },
             });
             if (ACTIVE.includes(cached.phase))
@@ -713,9 +722,11 @@ export function registerRecordingController() {
                   bubbleSize: message.size,
                   bubbleRoundness: message.roundness,
                   bubbleZoom: message.zoom,
+                  bubblePoint: point,
                 },
               });
             return;
+          }
           case "viewport": {
             const ui = await readUi();
             if (ui && ui.tabId === hostTabId)
@@ -739,6 +750,7 @@ export function registerRecordingController() {
               await forward({
                 target: "offscreen",
                 type: "recording/marker-shown",
+                rect: message.rect,
               });
             return;
           case "close":

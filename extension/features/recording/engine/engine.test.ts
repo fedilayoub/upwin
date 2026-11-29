@@ -526,6 +526,41 @@ it("checks a picked source for the page bubble before the first frame", async ()
     await f.engine.cancel();
   }
 });
+it("anchors the page in the frame where the marker was found", async () => {
+  let answer: (value: "yes") => void = () => undefined;
+  const probe = vi.fn(() => ({
+    result: new Promise<"yes">((resolve) => (answer = resolve)),
+    shown: vi.fn(),
+    cancel: vi.fn(),
+    spot: () => ({ x: 800, y: 900, frameW: 1600, frameH: 1000 }),
+  }));
+  const f = fixture({ probe });
+  const page = { innerW: 1400, outerW: 1600, screenW: 1600, zoom: 1 };
+  const starting = f.engine.start({
+    ...f.settings,
+    mode: "screen",
+    pageGeometry: page,
+    bubblePoint: { x: 40, y: 50 },
+  });
+  await vi.waitFor(() =>
+    expect(f.engine.state.bubbleInCapture).toBe("probing"),
+  );
+  f.engine.markerShown({ x: 500, y: 700, w: 200, h: 100 });
+  answer("yes");
+  await starting;
+  const call = vi.mocked(f.deps.compositor!).mock.calls[0]!;
+  expect(call[3]).toMatchObject({ bubblePoint: { x: 40, y: 50 } });
+  expect(call[6]).toEqual(page);
+  // The fake track names no surface, so the scale is a tab's: frame width / innerWidth.
+  const perCss = 1600 / 1400;
+  expect(call[7]).toEqual({
+    x: 800 - 600 * perCss,
+    y: 900 - 750 * perCss,
+    frameW: 1600,
+    frameH: 1000,
+  });
+  await f.engine.cancel();
+});
 it("does not check a one-click tab capture or a take without a camera", async () => {
   const tab = fixture();
   await tab.engine.start({

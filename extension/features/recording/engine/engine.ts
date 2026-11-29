@@ -2,9 +2,16 @@ import type { CreateVideoResponse, Video } from "@/types/video";
 import {
   initialState,
   type LiveUpdate,
+  type PageBox,
   type RecordingSettings,
   type SessionState,
 } from "../protocol";
+import {
+  anchorFromMarker,
+  framePxPerCss,
+  type MarkerSpot,
+  type PageAnchor,
+} from "./layout";
 import {
   errorCode,
   isRetryable,
@@ -73,6 +80,9 @@ export class RecordingEngine {
   private holdsCamera = false;
   private countdownSkip?: AbortController;
   private probe?: MarkerProbe;
+  /** The marker check's finds, for placing the compositor's camera (see anchorFromMarker). */
+  private markerRect: PageBox | null = null;
+  private markerSpot: MarkerSpot | null = null;
   constructor(
     private host: EngineHost,
     overrides: Partial<EngineDependencies> = {},
@@ -142,6 +152,8 @@ export class RecordingEngine {
     this.controller = new AbortController();
     this.stopping = undefined;
     this.settings = settings;
+    this.markerRect = null;
+    this.markerSpot = null;
     this.event("start");
     this.patch({
       sessionId: crypto.randomUUID(),
@@ -152,6 +164,7 @@ export class RecordingEngine {
         bubbleSize: settings.bubbleSize,
         bubbleRoundness: settings.bubbleRoundness,
         bubbleZoom: settings.bubbleZoom,
+        bubblePoint: settings.bubblePoint,
         cameraLayer: settings.cameraLayer,
       },
     });
@@ -208,6 +221,7 @@ export class RecordingEngine {
         probed = probe.result.then((seen) => {
           if (run !== this.run || this.probe !== probe) return 0;
           this.probe = undefined;
+          if (seen === "yes") this.markerSpot = probe.spot?.() ?? null;
           this.patch({
             bubbleInCapture: seen,
             live: {
@@ -320,6 +334,7 @@ export class RecordingEngine {
         ["no", "unknown"].includes(this.state.bubbleInCapture)
           ? null
           : settings.pageGeometry,
+        this.pageAnchor(displayTrack, settings),
       );
       this.audio = this.deps.mixer(micTrack, displayAudio);
       this.uploader = this.makeUploader(
@@ -400,8 +415,27 @@ export class RecordingEngine {
     this.countdownSkip?.abort();
   }
   /** The page host painted the marker: "not found" now means the bubble is not captured. */
-  markerShown() {
+  markerShown(rect?: PageBox) {
+    if (rect) this.markerRect = rect;
     this.probe?.shown();
+  }
+  /**
+   * Where the page is in a picked window or screen: the marker's spot in the frame against its
+   * rect on the page. Read when the compositor starts, after the host's rect has surely arrived.
+   */
+  private pageAnchor(
+    display: MediaStreamTrack,
+    settings: RecordingSettings,
+  ): PageAnchor | null {
+    const spot = this.markerSpot,
+      rect = this.markerRect,
+      page = settings.pageGeometry;
+    if (!spot || !rect || !page) return null;
+    return anchorFromMarker(
+      spot,
+      rect,
+      framePxPerCss(display.getSettings().displaySurface, spot.frameW, page),
+    );
   }
   /** A finished or failed session goes back to idle, so a reopened recorder starts fresh. */
   reset() {

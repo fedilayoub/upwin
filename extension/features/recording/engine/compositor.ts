@@ -1,11 +1,11 @@
 import type { LiveUpdate, NormalizedRect } from "../protocol";
 import {
   bubbleRadius,
-  bubbleRect,
+  cameraRect,
   cameraSquare,
   fitContain,
-  framePxPerCss,
   outputSize,
+  type PageAnchor,
   type PageGeometry,
   sourceRect,
   type Size,
@@ -35,6 +35,8 @@ export function createCompositor(
   sourceSize: { w: number; h: number } | null = null,
   /** The host page's geometry: the camera then matches the page bubble's size. */
   page: PageGeometry | null = null,
+  /** Where the page is in a picked window or screen: the camera then takes the bubble's place. */
+  anchor: PageAnchor | null = null,
 ): Composite {
   const { MediaStreamTrackProcessor, MediaStreamTrackGenerator } =
     breakoutBox();
@@ -91,13 +93,24 @@ export function createCompositor(
         dest.h,
       );
       if (drawsCamera() && latestCamera) {
-        // Output pixels per CSS pixel of the page: frame pixels per CSS pixel, then scaled to
-        // the output like the rest of the frame.
-        const pagePx = page
-            ? framePxPerCss(surface, latestDisplay!.displayWidth, page) *
-              (dest.w / src.w)
-            : null,
-          bubble = bubbleRect(size, live.bubbleCorner, live.bubbleSize, pagePx),
+        // The page bubble's own size and place, when the page's geometry is known.
+        const bubble = cameraRect(
+            size,
+            {
+              w: latestDisplay!.displayWidth,
+              h: latestDisplay!.displayHeight,
+            },
+            src,
+            dest,
+            {
+              corner: live.bubbleCorner,
+              size: live.bubbleSize,
+              point: live.bubblePoint,
+              surface,
+              page,
+              anchor,
+            },
+          ),
           square = cameraSquare(
             { w: latestCamera.displayWidth, h: latestCamera.displayHeight },
             live.bubbleZoom,
